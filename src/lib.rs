@@ -5,7 +5,7 @@
 extern crate alloc;
 
 use bitflags::bitflags;
-use core::{fmt::Display, u16};
+use core::fmt::Display;
 
 /// Provides blocking implementation
 pub mod blocking;
@@ -16,34 +16,26 @@ pub mod asynchronous;
 
 mod command;
 
-use bytes::Buf;
-#[cfg(test)]
-use bytes::{BufMut, BytesMut};
 use embedded_hal::i2c::SevenBitAddress;
 use measurements::{Humidity, Temperature};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 /// The sensor’s I2C address
 pub enum AddressPin {
     /// The default address is 0x44
+    #[default]
     Low,
 
     /// The optional secondary address is 0x45
     High,
 }
 
-impl Into<SevenBitAddress> for AddressPin {
-    fn into(self) -> SevenBitAddress {
-        match self {
+impl From<AddressPin> for SevenBitAddress {
+    fn from(value: AddressPin) -> Self {
+        match value {
             AddressPin::Low => 0x44,
             AddressPin::High => 0x45,
         }
-    }
-}
-
-impl Default for AddressPin {
-    fn default() -> Self {
-        Self::Low
     }
 }
 
@@ -155,6 +147,13 @@ impl Status {
     pub fn alert_pending(&self) -> bool {
         self.intersects(Status::ALERT_PENDING)
     }
+
+    /// Parses the status register from the 3-byte bus response (word + CRC).
+    ///
+    /// The CRC is expected to have been validated already.
+    pub(crate) fn from_words(buffer: &[u8; 3]) -> Self {
+        Status::from_bits_retain(u16::from_be_bytes([buffer[0], buffer[1]]))
+    }
 }
 
 impl Display for Status {
@@ -166,10 +165,8 @@ impl Display for Status {
 #[cfg(test)]
 impl From<Status> for Vec<u8> {
     fn from(value: Status) -> Self {
-        let mut buffer = BytesMut::with_capacity(3);
-        buffer.put_u16(value.bits());
-        buffer.put_u8(sensirion_i2c::crc8::calculate(&value.bits().to_be_bytes()));
-        buffer.to_vec()
+        let word = value.bits().to_be_bytes();
+        vec![word[0], word[1], sensirion_i2c::crc8::calculate(&word)]
     }
 }
 
@@ -183,13 +180,17 @@ pub struct Measurement {
     pub relative_humidity: Humidity,
 }
 
-impl<T: AsRef<[u8]>> From<T> for Measurement {
-    fn from(value: T) -> Self {
+impl Measurement {
+    /// Parses a measurement from the 6-byte bus response
+    /// (temperature word, CRC, humidity word, CRC).
+    ///
+    /// The CRCs are expected to have been validated already.
+    pub(crate) fn from_words(buffer: &[u8; 6]) -> Self {
         Measurement {
-            temperature: temperature_from_raw(value.as_ref().get(0..2).unwrap().get_u16()),
-            relative_humidity: relative_humidity_from_raw(
-                value.as_ref().get(3..5).unwrap().get_u16(),
-            ),
+            temperature: temperature_from_raw(u16::from_be_bytes([buffer[0], buffer[1]])),
+            relative_humidity: relative_humidity_from_raw(u16::from_be_bytes([
+                buffer[3], buffer[4],
+            ])),
         }
     }
 }
@@ -197,25 +198,25 @@ impl<T: AsRef<[u8]>> From<T> for Measurement {
 #[cfg(test)]
 impl From<Measurement> for Vec<u8> {
     fn from(value: Measurement) -> Self {
-        let mut buffer = BytesMut::with_capacity(6);
-
         let temperature =
             (((value.temperature.as_celsius() + 45.0) * u16::MAX as f64) / 175.0) as u16;
-        buffer.put_u16(temperature);
-        buffer.put_u8(sensirion_i2c::crc8::calculate(&temperature.to_be_bytes()));
-
         let relative_humidity =
             ((value.relative_humidity.as_percent() * u16::MAX as f64) / 100.0) as u16;
-        buffer.put_u16(relative_humidity);
-        buffer.put_u8(sensirion_i2c::crc8::calculate(
-            &relative_humidity.to_be_bytes(),
-        ));
 
-        buffer.to_vec()
+        let t = temperature.to_be_bytes();
+        let rh = relative_humidity.to_be_bytes();
+        vec![
+            t[0],
+            t[1],
+            sensirion_i2c::crc8::calculate(&t),
+            rh[0],
+            rh[1],
+            sensirion_i2c::crc8::calculate(&rh),
+        ]
     }
 }
 
-/// Converts a raw sensor measurement into a [`measurement::Temperature`].
+/// Converts a raw sensor measurement into a [`measurements::Temperature`].
 ///
 /// # Arguments
 ///
@@ -228,7 +229,7 @@ fn temperature_from_raw(raw: u16) -> Temperature {
     Temperature::from_celsius(-45.0 + 175.0 * raw as f64 / u16::MAX as f64)
 }
 
-/// Converts a raw sensor measurement into a [`measurement::Humidity`].
+/// Converts a raw sensor measurement into a [`measurements::Humidity`].
 ///
 /// # Arguments
 ///
@@ -244,13 +245,16 @@ fn relative_humidity_from_raw(raw: u16) -> Humidity {
 #[cfg(test)]
 mod tests {
     use ctor::ctor;
+    use embedded_hal::i2c::SevenBitAddress;
     use env_logger::{Builder, Env};
 
-    use crate::{relative_humidity_from_raw, temperature_from_raw};
+    use crate::{
+        relative_humidity_from_raw, temperature_from_raw, AddressPin, Measurement, Status,
+    };
 
     #[ctor]
     fn init_logger() {
-        let _ = Builder::from_env(Env::default()).init();
+        let _ = Builder::from_env(Env::default()).try_init();
     }
 
     #[test]
@@ -272,5 +276,38 @@ mod tests {
     }
 
     #[test]
-    fn test_measurement_from_u8() {}
+    fn test_measurement_from_words() {
+        // Temperature word 0x6666 (-45 + 175 * 0x6666 / 0xffff = 25 °C),
+        // humidity word 0x8000 (~50 %RH). CRC bytes are ignored by the parser.
+        let measurement = Measurement::from_words(&[0x66, 0x66, 0x93, 0x80, 0x00, 0xa2]);
+        assert!((measurement.temperature.as_celsius() - 25.0).abs() < 0.01);
+        assert!((measurement.relative_humidity.as_percent() - 50.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_measurement_extremes() {
+        let min = Measurement::from_words(&[0x00, 0x00, 0x81, 0x00, 0x00, 0x81]);
+        assert!((min.temperature.as_celsius() - -45.0).abs() < f64::EPSILON);
+        assert!(min.relative_humidity.as_percent().abs() < f64::EPSILON);
+
+        let max = Measurement::from_words(&[0xff, 0xff, 0xac, 0xff, 0xff, 0xac]);
+        assert!((max.temperature.as_celsius() - 130.0).abs() < 1e-9);
+        assert!((max.relative_humidity.as_percent() - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_status_from_words() {
+        let status = Status::from_words(&[0x20, 0x10, 0x00]);
+        assert!(status.heater_enabled());
+        assert!(status.system_reset_detected());
+        assert!(!status.alert_pending());
+        assert!(!status.command_execution_failed());
+    }
+
+    #[test]
+    fn test_address_pin() {
+        assert_eq!(SevenBitAddress::from(AddressPin::Low), 0x44);
+        assert_eq!(SevenBitAddress::from(AddressPin::High), 0x45);
+        assert_eq!(SevenBitAddress::from(AddressPin::default()), 0x44);
+    }
 }

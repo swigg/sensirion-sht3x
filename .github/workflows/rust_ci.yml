@@ -11,7 +11,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   rust-checks:
@@ -22,17 +21,31 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Rust
-        if: steps.cache-rust.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
           components: clippy, rustfmt
+          targets: thumbv7em-none-eabihf
 
-      - name: Run command
-        run: cargo build --release --all-features
-
-      - name: Run command
+      - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Run command
-        run: cargo clippy --all-features --workspace -- --warn warnings
+      - name: Clippy (default features)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy (all features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Test (default features)
+        run: cargo test --workspace
+
+      - name: Test (all features)
+        run: cargo test --workspace --all-features
+
+      - name: Docs
+        run: cargo doc --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      - name: Build for no_std target
+        run: cargo build --target thumbv7em-none-eabihf --features embedded-hal-async
