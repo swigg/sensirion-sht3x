@@ -43,8 +43,10 @@ The digital SHT3x humidity sensor series takes sensor technology to a new level.
 
 The driver tracks the sensor's mode in its type: `Sht3x<I2C, D, Idle>` (the default) or
 `Sht3x<I2C, D, Periodic>`. Starting periodic acquisition consumes the idle driver and returns a
-periodic one, which only offers fetching, stopping and soft reset, as the datasheet recommends.
-If a mode change fails, the original driver is returned inside the error.
+periodic one, which offers fetching, stopping and soft reset, plus status and heater commands
+(the datasheet recommends stopping first, but these are often needed while measuring).
+Single-shot measurements, serial number and alert limits need the idle driver. If a mode change
+fails, the original driver is returned inside the error.
 
 ## Usage
 
@@ -57,7 +59,7 @@ fn main() {
     // in this case embedded_hal_mock
     let i2c = i2c::Mock::new(&[]);
 
-    // Create the sensor (an `AddressPin` or a raw 7-bit address)
+    // Create the sensor (or `Sht3x::new_with_address(i2c, 0x45, delay)`)
     let mut sensor = Sht3x::new(i2c, AddressPin::High, NoopDelay::default());
 
     // Perform a single measurement

@@ -51,29 +51,30 @@ mod sealed {
 /// Implemented only by [`Idle`] and [`Periodic`].
 pub trait Mode: sealed::Sealed {}
 
-/// Single-shot mode: the sensor is idle between commands. Single-shot
-/// measurements, configuration, heater, status, serial number and alert
-/// limit commands are available.
+/// Single-shot mode: the sensor is idle between commands. Every command is
+/// available: single-shot measurements, heater, status, serial number, alert
+/// limits and resets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Idle;
 
 /// Periodic data acquisition mode: the sensor measures on its own schedule.
 ///
-/// The datasheet (section 4.8) recommends sending no command other than
-/// Fetch Data until periodic acquisition is stopped with Break, so only
-/// fetching, stopping and soft reset are available in this mode.
-///
-/// Other commands are rejected at compile time:
+/// Available here: fetching, stopping, soft reset, plus status read/clear and
+/// heater on/off. The datasheet (section 4.8) recommends sending Break before
+/// any command other than Fetch Data; status and heater are allowed anyway
+/// because they are commonly needed while measuring. Single-shot
+/// measurements, serial number, alert limits and general call reset require
+/// [`Idle`] and are rejected at compile time:
 ///
 /// ```compile_fail
-/// # use sensirion_sht3x::{Rate, Repeatability, blocking::Sht3x};
+/// # use sensirion_sht3x::{AddressPin, Rate, Repeatability, blocking::Sht3x};
 /// # use embedded_hal_mock::eh1::{delay::NoopDelay, i2c};
-/// let sensor = Sht3x::new(i2c::Mock::new(&[]), 0x44, NoopDelay::new());
+/// let sensor = Sht3x::new(i2c::Mock::new(&[]), AddressPin::Low, NoopDelay::new());
 /// let mut periodic = sensor
 ///     .periodic_measurement_start(Repeatability::High, Rate::R1)
 ///     .map_err(|e| e.error)
 ///     .unwrap();
-/// periodic.heater_enable(); // error: not available in periodic mode
+/// periodic.measure_singleshot(Repeatability::High); // error: idle-only
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Periodic;
