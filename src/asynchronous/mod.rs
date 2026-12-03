@@ -1,5 +1,4 @@
 use crate::{command::Command, ClockStretching, Measurement, Rate, Repeatability, Status};
-use core::time::Duration;
 use embedded_hal_async::i2c::{Operation, SevenBitAddress};
 use sensirion_core::{asynchronous::SensirionI2c, Error};
 
@@ -40,15 +39,6 @@ where
             i2c,
             delay,
         }
-    }
-
-    /// Send a command that has no response, then wait until the sensor is
-    /// ready to accept the next command.
-    async fn send_command(&mut self, command: Command) -> Result<(), Error<I2C::Error>> {
-        self.write_command(command).await?;
-        let wait: Duration = command.into();
-        self.delay.delay_ns(wait.as_nanos() as u32).await;
-        Ok(())
     }
 
     /// Perform a single-shot measurement with the given repeatability.
@@ -94,7 +84,7 @@ where
         repeatability: Repeatability,
         rate: Rate,
     ) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::Periodic(rate, repeatability))
+        self.write_command(Command::Periodic(rate, repeatability))
             .await
     }
 
@@ -107,27 +97,27 @@ where
 
     /// Start periodic measurements using Accelerated Response Time (ART).
     pub async fn periodic_measurement_start_with_art(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::PeriodicWithART).await
+        self.write_command(Command::PeriodicWithART).await
     }
 
     /// Stop publishing periodic measurements.
     pub async fn periodic_measurement_stop(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::Break).await
+        self.write_command(Command::Break).await
     }
 
     /// Issue a soft reset to the device.
     pub async fn soft_reset(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::SoftReset).await
+        self.write_command(Command::SoftReset).await
     }
 
     /// Enable the onboard heater.
     pub async fn heater_enable(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::HeaterEnable).await
+        self.write_command(Command::HeaterEnable).await
     }
 
     /// Disable the onboard heater.
     pub async fn heater_disable(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::HeaterDisable).await
+        self.write_command(Command::HeaterDisable).await
     }
 
     /// Read the contents of the status register.
@@ -139,7 +129,7 @@ where
 
     /// Clear the status register.
     pub async fn status_clear(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.send_command(Command::StatusClear).await
+        self.write_command(Command::StatusClear).await
     }
 }
 
