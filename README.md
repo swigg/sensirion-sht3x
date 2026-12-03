@@ -25,38 +25,63 @@ The digital SHT3x humidity sensor series takes sensor technology to a new level.
 
 ## Features
 
-| Feature                               | Blocking  | Async |
-| ------------------------------------- | --------- | ----- |
-| Fetch status                          | ✅        | ✅    |
-| Clear status                          | ✅        | ✅    |
-| Enable heater                         | ✅        | ✅    |
-| Disable heater                        | ✅        | ✅    |
-| Single measurement                    | ✅        | ✅    |
-| Single measurement w/clock stretching | ✅        | ✅    |
-| Periodic measurement                  | ✅        | ✅    |
+| Feature                                   | Blocking  | Async |
+| ----------------------------------------- | --------- | ----- |
+| Fetch status                              | ✅        | ✅    |
+| Clear status                              | ✅        | ✅    |
+| Enable heater                             | ✅        | ✅    |
+| Disable heater                            | ✅        | ✅    |
+| Single measurement                        | ✅        | ✅    |
+| Single measurement w/clock stretching     | ✅        | ✅    |
+| Periodic measurement (incl. ART)          | ✅        | ✅    |
+| Raw / integer (no floating point) readings| ✅        | ✅    |
+| Serial number                             | ✅        | ✅    |
+| Read/write alert limits                   | ✅        | ✅    |
+| Soft reset / general call reset           | ✅        | ✅    |
 
+## Modes
+
+The driver tracks the sensor's mode in its type: `Sht3x<I2C, D, Idle>` (the default) or
+`Sht3x<I2C, D, Periodic>`. Starting periodic acquisition consumes the idle driver and returns a
+periodic one, which only offers fetching, stopping and soft reset, as the datasheet recommends.
+If a mode change fails, the original driver is returned inside the error.
 
 ## Usage
 
 ```rust,no_run
-use sensirion_sht3x::{AddressPin, Repeatability, blocking::Sht3x};
+use sensirion_sht3x::{AddressPin, Rate, Repeatability, blocking::Sht3x};
 use embedded_hal_mock::eh1::{delay::NoopDelay, i2c};
 
 fn main() {
     // Create the I2C device from the chosen embedded-hal implementation,
     // in this case embedded_hal_mock
-    let mut i2c = i2c::Mock::new(&[]);
+    let i2c = i2c::Mock::new(&[]);
 
-    // Create the sensor
-    let mut sensor = Sht3x::new(i2c, AddressPin::High.into(), NoopDelay::default());
+    // Create the sensor (an `AddressPin` or a raw 7-bit address)
+    let mut sensor = Sht3x::new(i2c, AddressPin::High, NoopDelay::default());
 
-    // Perform measurement
+    // Perform a single measurement
     let measurement = sensor.measure_singleshot(Repeatability::High).expect("Unable to get measurement");
-
     println!(
         "Temperature: {:.2} °C, Relative humidity: {:.2} %",
         measurement.temperature,
         measurement.relative_humidity
     );
+
+    // Without floating point: thousandths of a degree / percent
+    let raw = sensor.measure_singleshot_raw(Repeatability::High).expect("Unable to get measurement");
+    println!("{} m°C, {} m%RH", raw.temperature_milli_celsius(), raw.humidity_milli_percent());
+
+    // Periodic mode: the idle driver is consumed and a periodic one returned
+    let mut periodic = sensor
+        .periodic_measurement_start(Repeatability::High, Rate::R1)
+        .map_err(|e| e.error)
+        .expect("Unable to start periodic measurements");
+    let measurement = periodic.periodic_measurement_fetch().expect("No new measurement yet");
+    println!("{:.2} °C", measurement.temperature);
+
+    // Stop and get the idle driver back, then hand the bus back
+    let sensor = periodic.periodic_measurement_stop().map_err(|e| e.error).expect("Unable to stop");
+    let (_i2c, _delay) = sensor.release();
 }
 ```
