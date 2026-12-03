@@ -2,8 +2,8 @@ use core::time::Duration;
 
 use crate::{ClockStretching, Rate, Repeatability};
 
-/// Minimum wait time between two commands, in milliseconds.
-static MIN_WAIT_BETWEEN_COMMAND_MS: usize = 1;
+/// Minimum wait time between two commands.
+const MIN_WAIT_BETWEEN_COMMANDS: Duration = Duration::from_millis(1);
 
 /// Enumeration of all possible commands.
 #[derive(Debug, Copy, Clone)]
@@ -37,7 +37,7 @@ pub(crate) enum Command {
     /// Read the status register.
     ///
     /// # See also
-    /// - [`sensirion_sht3x::Status`]
+    /// - [`crate::Status`]
     StatusFetch,
 
     /// Clear specific flags (Bit 15, 11, 10, 4) in the status
@@ -99,6 +99,8 @@ impl From<Command> for u16 {
     }
 }
 
+/// How long to wait after issuing a command before the sensor is ready
+/// for the next bus transaction (result read-out or the next command).
 impl From<Command> for Duration {
     fn from(value: Command) -> Self {
         match value {
@@ -108,11 +110,7 @@ impl From<Command> for Duration {
                 Repeatability::High => Duration::from_millis(15),
             },
             Command::SoftReset => Duration::from_micros(1500),
-            _ => Duration::from_millis(
-                MIN_WAIT_BETWEEN_COMMAND_MS
-                    .try_into()
-                    .expect("Failed to use MIN_WAIT_BETWEEN_COMMAND_MS to create Duration."),
-            ),
+            _ => MIN_WAIT_BETWEEN_COMMANDS,
         }
     }
 }
