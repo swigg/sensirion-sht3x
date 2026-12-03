@@ -2,13 +2,14 @@
 name = "sensirion-sht3x"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 authors = ["Dustin Sweigart <dustin@swigg.net>"]
 license = "MIT"
 keywords = ["sensirion", "sensor", "temperature", "humidity", "sht3x"]
 categories = ["embedded", "hardware-support", "no-std"]
 homepage = "https://github.com/swigg/sensirion-sht3x"
 repository = "https://github.com/swigg/sensirion-sht3x"
-include = ["/**/*.rs", "/Cargo.toml", "/README.md"]
+include = ["/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE.txt"]
 readme = "README.md"
 publish = false
 

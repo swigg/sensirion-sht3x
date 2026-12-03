@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{ClockStretching, Rate, Repeatability};
+use crate::{AlertLimitKind, ClockStretching, Rate, Repeatability};
 
 /// Minimum wait time between two commands.
 const MIN_WAIT_BETWEEN_COMMANDS: Duration = Duration::from_millis(1);
@@ -43,6 +43,15 @@ pub(crate) enum Command {
     /// Clear specific flags (Bit 15, 11, 10, 4) in the status
     /// register, setting them to zero.
     StatusClear,
+
+    /// Read the 32-bit serial number (no clock stretching).
+    SerialNumberFetch,
+
+    /// Read one of the alert limits.
+    AlertLimitFetch(AlertLimitKind),
+
+    /// Write one of the alert limits (followed by the limit word and CRC).
+    AlertLimitWrite(AlertLimitKind),
 }
 
 impl From<Command> for u16 {
@@ -95,6 +104,19 @@ impl From<Command> for u16 {
             Command::HeaterDisable => 0x3066,
             Command::StatusFetch => 0xf32d,
             Command::StatusClear => 0x3041,
+            Command::SerialNumberFetch => 0x3682,
+            Command::AlertLimitFetch(kind) => match kind {
+                AlertLimitKind::HighSet => 0xe11f,
+                AlertLimitKind::HighClear => 0xe114,
+                AlertLimitKind::LowClear => 0xe109,
+                AlertLimitKind::LowSet => 0xe102,
+            },
+            Command::AlertLimitWrite(kind) => match kind {
+                AlertLimitKind::HighSet => 0x611d,
+                AlertLimitKind::HighClear => 0x6116,
+                AlertLimitKind::LowClear => 0x610b,
+                AlertLimitKind::LowSet => 0x6100,
+            },
         }
     }
 }
@@ -114,3 +136,13 @@ impl From<Command> for Duration {
         }
     }
 }
+
+/// The I2C general call address. Writing [`GENERAL_CALL_RESET`] to it resets
+/// every device on the bus that supports general call.
+pub(crate) const GENERAL_CALL_ADDRESS: u8 = 0x00;
+
+/// Second byte of the general call reset sequence (datasheet table 15).
+pub(crate) const GENERAL_CALL_RESET: u8 = 0x06;
+
+/// Maximum time from a reset until the sensor is idle (t_SR), in µs.
+pub(crate) const RESET_TIME_US: u32 = 1500;

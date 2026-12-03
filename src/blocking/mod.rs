@@ -1,18 +1,34 @@
-use crate::{command::Command, ClockStretching, Measurement, Rate, Repeatability, Status};
+use crate::{
+    command::{Command, GENERAL_CALL_ADDRESS, GENERAL_CALL_RESET, RESET_TIME_US},
+    AlertLimit, AlertLimitKind, ClockStretching, Idle, Measurement, Mode, ModeChangeError,
+    Periodic, Rate, RawMeasurement, Repeatability, Status,
+};
+use core::marker::PhantomData;
 use embedded_hal::i2c::{Operation, SevenBitAddress};
 use sensirion_core::{blocking::SensirionI2c, Error};
 
-/// Represents a blocking driver for the SHT3x device.
-pub struct Sht3x<I2C, D> {
+/// A blocking driver for the SHT3x.
+///
+/// `M` is the sensor's operating mode, either [`Idle`] (the default) or
+/// [`Periodic`]. Starting and stopping periodic acquisition consumes the
+/// driver and returns it in the new mode, so commands the datasheet says
+/// not to send during periodic acquisition are not available then.
+///
+/// If the sensor may have been left in periodic mode (for example after a
+/// microcontroller reset without a power cycle), call
+/// [`soft_reset`](Sht3x::soft_reset) after [`new`](Sht3x::new).
+pub struct Sht3x<I2C, D, M = Idle> {
     i2c: I2C,
     address: SevenBitAddress,
     delay: D,
+    mode: PhantomData<M>,
 }
 
-impl<I2C, D> SensirionI2c<I2C, D> for Sht3x<I2C, D>
+impl<I2C, D, M> SensirionI2c<I2C, D> for Sht3x<I2C, D, M>
 where
     I2C: embedded_hal::i2c::I2c,
     D: embedded_hal::delay::DelayNs,
+    M: Mode,
 {
     fn i2c(&mut self) -> &mut I2C {
         &mut self.i2c
@@ -27,17 +43,58 @@ where
     }
 }
 
-impl<I2C, D> Sht3x<I2C, D>
+impl<I2C, D, M: Mode> Sht3x<I2C, D, M> {
+    /// Releases the I2C bus and delay provider.
+    pub fn release(self) -> (I2C, D) {
+        (self.i2c, self.delay)
+    }
+
+    fn into_mode<N: Mode>(self) -> Sht3x<I2C, D, N> {
+        Sht3x {
+            i2c: self.i2c,
+            address: self.address,
+            delay: self.delay,
+            mode: PhantomData,
+        }
+    }
+}
+
+impl<I2C, D, M> Sht3x<I2C, D, M>
+where
+    I2C: embedded_hal::i2c::I2c,
+    D: embedded_hal::delay::DelayNs,
+    M: Mode,
+{
+    /// Sends `command` and, if it succeeds, moves the driver to mode `N`.
+    #[allow(clippy::type_complexity)]
+    fn transition<N: Mode>(
+        mut self,
+        command: Command,
+    ) -> Result<Sht3x<I2C, D, N>, ModeChangeError<I2C::Error, Self>> {
+        match self.write_command(command) {
+            Ok(()) => Ok(self.into_mode()),
+            Err(error) => Err(ModeChangeError {
+                error,
+                device: self,
+            }),
+        }
+    }
+}
+
+impl<I2C, D> Sht3x<I2C, D, Idle>
 where
     I2C: embedded_hal::i2c::I2c,
     D: embedded_hal::delay::DelayNs,
 {
     /// Instantiate a new blocking SHT3x device driver.
-    pub fn new(i2c: I2C, address: SevenBitAddress, delay: D) -> Self {
+    ///
+    /// `address` is an [`AddressPin`](crate::AddressPin) or a raw 7-bit address.
+    pub fn new(i2c: I2C, address: impl Into<SevenBitAddress>, delay: D) -> Self {
         Self {
-            address,
             i2c,
+            address: address.into(),
             delay,
+            mode: PhantomData,
         }
     }
 
@@ -46,19 +103,42 @@ where
         &mut self,
         repeatability: Repeatability,
     ) -> Result<Measurement, Error<I2C::Error>> {
+        self.measure_singleshot_raw(repeatability)
+            .map(Measurement::from)
+    }
+
+    /// Perform a single-shot measurement and return the raw sensor words.
+    pub fn measure_singleshot_raw(
+        &mut self,
+        repeatability: Repeatability,
+    ) -> Result<RawMeasurement, Error<I2C::Error>> {
         let mut buffer = [0u8; 6];
         self.read_command(
             Command::SingleShot(ClockStretching::Disabled, repeatability),
             &mut buffer,
         )?;
-        Ok(Measurement::from_words(&buffer))
+        Ok(RawMeasurement::from_words(&buffer))
     }
 
     /// Perform a single-shot measurement with clock stretching.
+    ///
+    /// The bus controller must support clock stretching.
     pub fn measure_singleshot_with_clock_stretching(
         &mut self,
         repeatability: Repeatability,
     ) -> Result<Measurement, Error<I2C::Error>> {
+        self.measure_singleshot_with_clock_stretching_raw(repeatability)
+            .map(Measurement::from)
+    }
+
+    /// Perform a single-shot measurement with clock stretching and return
+    /// the raw sensor words.
+    ///
+    /// The bus controller must support clock stretching.
+    pub fn measure_singleshot_with_clock_stretching_raw(
+        &mut self,
+        repeatability: Repeatability,
+    ) -> Result<RawMeasurement, Error<I2C::Error>> {
         let mut buffer = [0u8; 6];
         let command = u16::from(Command::SingleShot(ClockStretching::Enabled, repeatability));
 
@@ -73,38 +153,47 @@ where
             .map_err(Error::I2c)?;
 
         sensirion_i2c::crc8::validate(&buffer).map_err(|_| Error::Crc)?;
-        Ok(Measurement::from_words(&buffer))
+        Ok(RawMeasurement::from_words(&buffer))
     }
 
-    /// Begin publishing periodic measurements.
+    /// Start periodic measurements, moving the driver into [`Periodic`] mode.
+    ///
+    /// On failure the driver is returned, still idle, inside the error.
+    #[allow(clippy::type_complexity)]
     pub fn periodic_measurement_start(
-        &mut self,
+        self,
         repeatability: Repeatability,
         rate: Rate,
-    ) -> Result<(), Error<I2C::Error>> {
-        self.write_command(Command::Periodic(rate, repeatability))
+    ) -> Result<Sht3x<I2C, D, Periodic>, ModeChangeError<I2C::Error, Self>> {
+        self.transition(Command::Periodic(rate, repeatability))
     }
 
-    /// Fetch the latest periodic measurement.
-    pub fn periodic_measurement_fetch(&mut self) -> Result<Measurement, Error<I2C::Error>> {
-        let mut buffer = [0u8; 6];
-        self.read_command(Command::FetchData, &mut buffer)?;
-        Ok(Measurement::from_words(&buffer))
+    /// Start periodic measurements at 4 Hz using Accelerated Response Time
+    /// (ART), moving the driver into [`Periodic`] mode.
+    ///
+    /// On failure the driver is returned, still idle, inside the error.
+    #[allow(clippy::type_complexity)]
+    pub fn periodic_measurement_start_with_art(
+        self,
+    ) -> Result<Sht3x<I2C, D, Periodic>, ModeChangeError<I2C::Error, Self>> {
+        self.transition(Command::PeriodicWithART)
     }
 
-    /// Start periodic measurements using Accelerated Response Time (ART).
-    pub fn periodic_measurement_start_with_art(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.write_command(Command::PeriodicWithART)
-    }
-
-    /// Stop publishing periodic measurements.
-    pub fn periodic_measurement_stop(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.write_command(Command::Break)
-    }
-
-    /// Issue a soft reset to the device.
+    /// Issue a soft reset to the device. Alert limits return to their
+    /// defaults.
     pub fn soft_reset(&mut self) -> Result<(), Error<I2C::Error>> {
         self.write_command(Command::SoftReset)
+    }
+
+    /// Reset **every device on the bus** that supports the I2C general call,
+    /// by writing `0x06` to address `0x00`. Functionally identical to
+    /// pulsing the nRESET pin. Waits for the sensor's reset time afterwards.
+    pub fn general_call_reset(&mut self) -> Result<(), Error<I2C::Error>> {
+        self.i2c
+            .write(GENERAL_CALL_ADDRESS, &[GENERAL_CALL_RESET])
+            .map_err(Error::I2c)?;
+        self.delay.delay_us(RESET_TIME_US);
+        Ok(())
     }
 
     /// Enable the onboard heater.
@@ -128,12 +217,86 @@ where
     pub fn status_clear(&mut self) -> Result<(), Error<I2C::Error>> {
         self.write_command(Command::StatusClear)
     }
+
+    /// Read the sensor's unique 32-bit serial number.
+    pub fn serial_number(&mut self) -> Result<u32, Error<I2C::Error>> {
+        let mut buffer = [0u8; 6];
+        self.read_command(Command::SerialNumberFetch, &mut buffer)?;
+        Ok(u32::from_be_bytes([
+            buffer[0], buffer[1], buffer[3], buffer[4],
+        ]))
+    }
+
+    /// Read one of the four alert limits.
+    pub fn alert_limit(&mut self, kind: AlertLimitKind) -> Result<AlertLimit, Error<I2C::Error>> {
+        let mut buffer = [0u8; 3];
+        self.read_command(Command::AlertLimitFetch(kind), &mut buffer)?;
+        Ok(AlertLimit::from_raw(u16::from_be_bytes([
+            buffer[0], buffer[1],
+        ])))
+    }
+
+    /// Write one of the four alert limits. Limits are volatile: a reset or
+    /// power cycle restores the defaults.
+    pub fn set_alert_limit(
+        &mut self,
+        kind: AlertLimitKind,
+        limit: AlertLimit,
+    ) -> Result<(), Error<I2C::Error>> {
+        self.write_command_with_args(Command::AlertLimitWrite(kind), Some(&[limit.raw()]))
+    }
+}
+
+impl<I2C, D> Sht3x<I2C, D, Periodic>
+where
+    I2C: embedded_hal::i2c::I2c,
+    D: embedded_hal::delay::DelayNs,
+{
+    /// Fetch the latest periodic measurement.
+    ///
+    /// Each measurement can be fetched once. If no new measurement is ready
+    /// the sensor NACKs the read, which surfaces as
+    /// [`Error::I2c`] with a `NoAcknowledge` kind; poll no faster than the
+    /// configured [`Rate`].
+    pub fn periodic_measurement_fetch(&mut self) -> Result<Measurement, Error<I2C::Error>> {
+        self.periodic_measurement_fetch_raw().map(Measurement::from)
+    }
+
+    /// Fetch the latest periodic measurement as raw sensor words.
+    ///
+    /// See [`periodic_measurement_fetch`](Self::periodic_measurement_fetch)
+    /// for behaviour when no new measurement is ready.
+    pub fn periodic_measurement_fetch_raw(&mut self) -> Result<RawMeasurement, Error<I2C::Error>> {
+        let mut buffer = [0u8; 6];
+        self.read_command(Command::FetchData, &mut buffer)?;
+        Ok(RawMeasurement::from_words(&buffer))
+    }
+
+    /// Stop periodic measurements (Break), returning the driver to [`Idle`].
+    ///
+    /// On failure the driver is returned, still periodic, inside the error.
+    #[allow(clippy::type_complexity)]
+    pub fn periodic_measurement_stop(
+        self,
+    ) -> Result<Sht3x<I2C, D, Idle>, ModeChangeError<I2C::Error, Self>> {
+        self.transition(Command::Break)
+    }
+
+    /// Issue a soft reset, which also stops periodic measurements and
+    /// returns the driver to [`Idle`].
+    ///
+    /// On failure the driver is returned, still periodic, inside the error.
+    #[allow(clippy::type_complexity)]
+    pub fn soft_reset(self) -> Result<Sht3x<I2C, D, Idle>, ModeChangeError<I2C::Error, Self>> {
+        self.transition(Command::SoftReset)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AddressPin;
+    use crate::{word_with_crc, AddressPin};
+    use embedded_hal::i2c::{ErrorKind, NoAcknowledgeSource};
     use embedded_hal_mock::eh1::{
         delay::{CheckedDelay, Transaction as DelayTransaction},
         i2c::{Mock as I2cMock, Transaction},
@@ -155,13 +318,17 @@ mod tests {
     ) {
         let mut i2c = I2cMock::new(i2c_expectations);
         let mut delay = CheckedDelay::new(delay_expectations);
-        action(Sht3x::new(&mut i2c, address.into(), &mut delay));
+        action(Sht3x::new(&mut i2c, address, &mut delay));
         i2c.done();
         delay.done();
     }
 
     fn write(command: Command) -> Transaction {
         Transaction::write(ADDRESS, u16::from(command).to_be_bytes().to_vec())
+    }
+
+    fn min_wait() -> DelayTransaction {
+        DelayTransaction::delay_ns(MIN_WAIT_NS)
     }
 
     fn sample_measurement() -> Measurement {
@@ -179,6 +346,10 @@ mod tests {
         assert!((actual.temperature.as_celsius() - expected.temperature.as_celsius()).abs() < 0.01);
     }
 
+    fn nack() -> ErrorKind {
+        ErrorKind::NoAcknowledge(NoAcknowledgeSource::Address)
+    }
+
     #[test]
     fn test_secondary_address() {
         let command = Command::HeaterEnable;
@@ -188,97 +359,20 @@ mod tests {
                 0x45,
                 u16::from(command).to_be_bytes().to_vec(),
             )],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
+            &[min_wait()],
             |mut device| device.heater_enable().unwrap(),
         );
     }
 
     #[test]
-    fn test_command_break() {
-        run(
-            AddressPin::Low,
-            &[write(Command::Break)],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| device.periodic_measurement_stop().unwrap(),
-        );
-    }
-
-    #[test]
-    fn test_command_fetchdata() {
-        let measurement = sample_measurement();
-        run(
-            AddressPin::Low,
-            &[
-                write(Command::FetchData),
-                Transaction::read(ADDRESS, measurement.into()),
-            ],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| assert_close(device.periodic_measurement_fetch().unwrap(), measurement),
-        );
-    }
-
-    #[test]
-    fn test_command_fetchdata_bad_crc() {
-        let mut response: Vec<u8> = sample_measurement().into();
-        response[5] ^= 0xff;
-        run(
-            AddressPin::Low,
-            &[
-                write(Command::FetchData),
-                Transaction::read(ADDRESS, response),
-            ],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| {
-                assert!(matches!(
-                    device.periodic_measurement_fetch(),
-                    Err(Error::Crc)
-                ))
-            },
-        );
-    }
-
-    #[test]
-    fn test_command_heater_disable() {
-        run(
-            AddressPin::Low,
-            &[write(Command::HeaterDisable)],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| device.heater_disable().unwrap(),
-        );
-    }
-
-    #[test]
-    fn test_command_heater_enable() {
-        run(
-            AddressPin::Low,
-            &[write(Command::HeaterEnable)],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| device.heater_enable().unwrap(),
-        );
-    }
-
-    #[test]
-    fn test_command_periodic_measurements_start() {
-        run(
-            AddressPin::Low,
-            &[write(Command::Periodic(Rate::R1, Repeatability::High))],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| {
-                device
-                    .periodic_measurement_start(Repeatability::High, Rate::R1)
-                    .unwrap()
-            },
-        );
-    }
-
-    #[test]
-    fn test_command_periodic_measurement_start_with_art() {
-        run(
-            AddressPin::Low,
-            &[write(Command::PeriodicWithART)],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
-            |mut device| device.periodic_measurement_start_with_art().unwrap(),
-        );
+    fn test_new_accepts_raw_address() {
+        let mut i2c = I2cMock::new(&[Transaction::write(0x45, vec![0x30, 0x6d])]);
+        let mut delay = CheckedDelay::new(&[min_wait()]);
+        let mut device = Sht3x::new(&mut i2c, 0x45, &mut delay);
+        device.heater_enable().unwrap();
+        let (i2c, delay) = device.release();
+        i2c.done();
+        delay.done();
     }
 
     #[test]
@@ -299,6 +393,31 @@ mod tests {
                     device.measure_singleshot(Repeatability::High).unwrap(),
                     measurement,
                 )
+            },
+        );
+    }
+
+    #[test]
+    fn test_command_measure_singleshot_raw() {
+        let raw = RawMeasurement {
+            temperature: 0x6666,
+            humidity: 0x8000,
+        };
+        run(
+            AddressPin::Low,
+            &[
+                write(Command::SingleShot(
+                    ClockStretching::Disabled,
+                    Repeatability::Low,
+                )),
+                Transaction::read(ADDRESS, raw.into()),
+            ],
+            &[DelayTransaction::delay_ns(4_000_000)],
+            |mut device| {
+                let got = device.measure_singleshot_raw(Repeatability::Low).unwrap();
+                assert_eq!(got, raw);
+                assert_eq!(got.temperature_milli_celsius(), 24_998);
+                assert_eq!(got.humidity_milli_percent(), 50_000);
             },
         );
     }
@@ -350,10 +469,144 @@ mod tests {
             &[],
             |mut device| {
                 assert!(matches!(
-                    device.measure_singleshot_with_clock_stretching(Repeatability::High),
+                    device.measure_singleshot_with_clock_stretching_raw(Repeatability::High),
                     Err(Error::Crc)
                 ))
             },
+        );
+    }
+
+    #[test]
+    fn test_periodic_start_fetch_stop() {
+        let measurement = sample_measurement();
+        run(
+            AddressPin::Low,
+            &[
+                write(Command::Periodic(Rate::R1, Repeatability::High)),
+                write(Command::FetchData),
+                Transaction::read(ADDRESS, measurement.into()),
+                write(Command::Break),
+                write(Command::HeaterEnable),
+            ],
+            &[min_wait(), min_wait(), min_wait(), min_wait()],
+            |device| {
+                let mut periodic = device
+                    .periodic_measurement_start(Repeatability::High, Rate::R1)
+                    .unwrap();
+                assert_close(periodic.periodic_measurement_fetch().unwrap(), measurement);
+                let mut idle = periodic.periodic_measurement_stop().unwrap();
+                // Back in idle mode, configuration commands are available again.
+                idle.heater_enable().unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn test_periodic_start_with_art() {
+        run(
+            AddressPin::Low,
+            &[write(Command::PeriodicWithART)],
+            &[min_wait()],
+            |device| {
+                device.periodic_measurement_start_with_art().unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn test_periodic_start_failure_returns_idle_device() {
+        run(
+            AddressPin::Low,
+            &[
+                write(Command::Periodic(Rate::R10, Repeatability::Low)).with_error(nack()),
+                write(Command::HeaterDisable),
+            ],
+            // The failed write does not wait.
+            &[min_wait()],
+            |device| {
+                let (error, mut idle) = device
+                    .periodic_measurement_start(Repeatability::Low, Rate::R10)
+                    .map(|_| ())
+                    .unwrap_err()
+                    .into_parts();
+                assert!(matches!(error, Error::I2c(ErrorKind::NoAcknowledge(_))));
+                idle.heater_disable().unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn test_periodic_fetch_without_new_data_nacks() {
+        run(
+            AddressPin::Low,
+            &[
+                write(Command::PeriodicWithART),
+                write(Command::FetchData),
+                Transaction::read(ADDRESS, vec![0; 6]).with_error(nack()),
+            ],
+            &[min_wait(), min_wait()],
+            |device| {
+                let mut periodic = device.periodic_measurement_start_with_art().unwrap();
+                assert!(matches!(
+                    periodic.periodic_measurement_fetch_raw(),
+                    Err(Error::I2c(ErrorKind::NoAcknowledge(_)))
+                ));
+            },
+        );
+    }
+
+    #[test]
+    fn test_periodic_fetch_bad_crc() {
+        let mut response: Vec<u8> = sample_measurement().into();
+        response[5] ^= 0xff;
+        run(
+            AddressPin::Low,
+            &[
+                write(Command::PeriodicWithART),
+                write(Command::FetchData),
+                Transaction::read(ADDRESS, response),
+            ],
+            &[min_wait(), min_wait()],
+            |device| {
+                let mut periodic = device.periodic_measurement_start_with_art().unwrap();
+                assert!(matches!(
+                    periodic.periodic_measurement_fetch(),
+                    Err(Error::Crc)
+                ));
+            },
+        );
+    }
+
+    #[test]
+    fn test_periodic_soft_reset_returns_idle() {
+        run(
+            AddressPin::Low,
+            &[write(Command::PeriodicWithART), write(Command::SoftReset)],
+            &[min_wait(), DelayTransaction::delay_ns(1_500_000)],
+            |device| {
+                let periodic = device.periodic_measurement_start_with_art().unwrap();
+                let _idle: TestDevice = periodic.soft_reset().unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn test_command_heater_disable() {
+        run(
+            AddressPin::Low,
+            &[write(Command::HeaterDisable)],
+            &[min_wait()],
+            |mut device| device.heater_disable().unwrap(),
+        );
+    }
+
+    #[test]
+    fn test_command_heater_enable() {
+        run(
+            AddressPin::Low,
+            &[write(Command::HeaterEnable)],
+            &[min_wait()],
+            |mut device| device.heater_enable().unwrap(),
         );
     }
 
@@ -368,6 +621,16 @@ mod tests {
     }
 
     #[test]
+    fn test_general_call_reset() {
+        run(
+            AddressPin::Low,
+            &[Transaction::write(0x00, vec![0x06])],
+            &[DelayTransaction::delay_ns(1_500_000)],
+            |mut device| device.general_call_reset().unwrap(),
+        );
+    }
+
+    #[test]
     fn test_command_status() {
         let status = Status::HEATER | Status::ALERT_PENDING | Status::RESET;
         run(
@@ -376,7 +639,7 @@ mod tests {
                 write(Command::StatusFetch),
                 Transaction::read(ADDRESS, status.into()),
             ],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
+            &[min_wait()],
             |mut device| {
                 let i2c_status = device.status_fetch().unwrap();
                 assert_eq!(i2c_status, status);
@@ -396,8 +659,72 @@ mod tests {
         run(
             AddressPin::Low,
             &[write(Command::StatusClear)],
-            &[DelayTransaction::delay_ns(MIN_WAIT_NS)],
+            &[min_wait()],
             |mut device| device.status_clear().unwrap(),
         );
+    }
+
+    #[test]
+    fn test_serial_number() {
+        run(
+            AddressPin::Low,
+            &[
+                Transaction::write(ADDRESS, vec![0x36, 0x82]),
+                Transaction::read(
+                    ADDRESS,
+                    [word_with_crc(0x1234), word_with_crc(0x5678)].concat(),
+                ),
+            ],
+            &[min_wait()],
+            |mut device| assert_eq!(device.serial_number().unwrap(), 0x1234_5678),
+        );
+    }
+
+    #[test]
+    fn test_alert_limit_read() {
+        for (kind, code) in [
+            (AlertLimitKind::HighSet, [0xe1, 0x1f]),
+            (AlertLimitKind::HighClear, [0xe1, 0x14]),
+            (AlertLimitKind::LowClear, [0xe1, 0x09]),
+            (AlertLimitKind::LowSet, [0xe1, 0x02]),
+        ] {
+            run(
+                AddressPin::Low,
+                &[
+                    Transaction::write(ADDRESS, code.to_vec()),
+                    Transaction::read(ADDRESS, word_with_crc(0xcd33)),
+                ],
+                &[min_wait()],
+                |mut device| {
+                    assert_eq!(
+                        device.alert_limit(kind).unwrap(),
+                        AlertLimit::from_raw(0xcd33)
+                    )
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn test_alert_limit_write() {
+        for (kind, code) in [
+            (AlertLimitKind::HighSet, [0x61, 0x1d]),
+            (AlertLimitKind::HighClear, [0x61, 0x16]),
+            (AlertLimitKind::LowClear, [0x61, 0x0b]),
+            (AlertLimitKind::LowSet, [0x61, 0x00]),
+        ] {
+            let mut bytes = code.to_vec();
+            bytes.extend(word_with_crc(0x3466));
+            run(
+                AddressPin::Low,
+                &[Transaction::write(ADDRESS, bytes)],
+                &[min_wait()],
+                |mut device| {
+                    device
+                        .set_alert_limit(kind, AlertLimit::from_raw(0x3466))
+                        .unwrap()
+                },
+            );
+        }
     }
 }
