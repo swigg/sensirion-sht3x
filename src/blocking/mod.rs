@@ -4,8 +4,8 @@ use crate::{
     ModeChangeError, Periodic, Rate, RawMeasurement, Repeatability, Status,
 };
 use core::marker::PhantomData;
-use embedded_hal::i2c::{Operation, SevenBitAddress};
-use sensirion_core::{blocking::SensirionI2c, Error, SensirionCommand};
+use embedded_hal::i2c::SevenBitAddress;
+use sensirion_core::{blocking::SensirionI2c, Error};
 
 /// A blocking driver for the SHT3x.
 ///
@@ -180,19 +180,10 @@ where
         repeatability: Repeatability,
     ) -> Result<RawMeasurement, Error<I2C::Error>> {
         let mut buffer = [0u8; 6];
-        let command = Command::SingleShot(ClockStretching::Enabled, repeatability).code();
-
-        self.i2c
-            .transaction(
-                self.address,
-                &mut [
-                    Operation::Write(&command.to_be_bytes()),
-                    Operation::Read(&mut buffer),
-                ],
-            )
-            .map_err(Error::I2c)?;
-
-        sensirion_i2c::crc8::validate(&buffer).map_err(|_| Error::Crc)?;
+        self.read_command_clock_stretching(
+            Command::SingleShot(ClockStretching::Enabled, repeatability),
+            &mut buffer,
+        )?;
         Ok(RawMeasurement::from_words(&buffer))
     }
 
@@ -261,7 +252,7 @@ where
         kind: AlertLimitKind,
         limit: AlertLimit,
     ) -> Result<(), Error<I2C::Error>> {
-        self.write_command_with_args(Command::AlertLimitWrite(kind), Some(&[limit.raw()]))
+        self.write_command_with_args(Command::AlertLimitWrite(kind), &[limit.raw()])
     }
 }
 
@@ -320,6 +311,7 @@ mod tests {
         i2c::{Mock as I2cMock, Transaction},
     };
     use measurements::{Humidity, Temperature};
+    use sensirion_core::SensirionCommand;
 
     const ADDRESS: SevenBitAddress = 0x44;
     const MIN_WAIT_NS: u32 = 1_000_000;
