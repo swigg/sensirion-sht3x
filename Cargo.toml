@@ -1,17 +1,16 @@
 [package]
 name = "sensirion-sht3x"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Dustin Sweigart <dustin@swigg.net>"]
+description = "Platform-agnostic no_std driver for the Sensirion SHT3x temperature and humidity sensors"
 license = "MIT"
 keywords = ["sensirion", "sensor", "temperature", "humidity", "sht3x"]
 categories = ["embedded", "hardware-support", "no-std"]
-homepage = "https://github.com/swigg/sensirion-sht3x"
 repository = "https://github.com/swigg/sensirion-sht3x"
-include = ["/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE.txt"]
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/CHANGELOG.md", "/LICENSE.txt"]
 readme = "README.md"
-publish = false
 
 [dependencies]
 bitflags = "2.9.0"
@@ -19,14 +18,19 @@ embedded-hal = "1.0.0"
 embedded-hal-async = { version = "1.0.0", optional = true }
 log = { version = "0.4.26", optional = true }
 measurements = "0.11.0"
-sensirion-i2c = "0.4.0"
-sensirion-core = { git = "https://github.com/swigg/sensirion-core", rev = "bed86299327c0fca58db159ea80f8a711b1fd2f9" }
+# Tracks the unreleased v0.2.0 API. Becomes `sensirion-core = "0.2.0"` once
+# that version is tagged and published to crates.io.
+sensirion-core = { git = "https://github.com/swigg/sensirion-core", rev = "205471257845daa7377c16631fd0435cc5df772b" }
 
 [dev-dependencies]
 ctor = "0.4.0"
-embedded-hal-mock = { version = "0.11.1" }
+# Only the `eh1` mocks are used. The default set adds `eh0` (embedded-hal
+# 0.2) and `embedded-time`, which drag in void/nb 0.1 and the unmaintained
+# num 0.3 tree for nothing.
+embedded-hal-mock = { version = "0.11.1", default-features = false, features = ["eh1"] }
 env_logger = "0.11.6"
 futures = { version = "0.3.31", default-features = false, features = ["executor"] }
+sensirion-i2c = "0.4.0"
 
 [features]
 default = []
@@ -34,6 +38,12 @@ log = ["dep:log", "sensirion-core/log"]
 embedded-hal-async = [
     "dep:embedded-hal-async",
     "embedded-hal-mock/embedded-hal-async",
-    "sensirion-i2c/embedded-hal-async",
     "sensirion-core/embedded-hal-async"
 ]
+
+# Without this docs.rs builds `default = []` and the `asynchronous` module
+# never appears. `--cfg docsrs` turns on the `doc_cfg` gate in lib.rs so
+# feature-gated items carry an "Available on crate feature ..." badge.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

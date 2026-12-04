@@ -1,0 +1,104 @@
+name: Continuous Integration
+
+on:
+  # Restricted to the trunk: `pull_request` already covers topic branches, and
+  # without this every push to a branch with an open PR runs the matrix twice.
+  push:
+    branches:
+      - develop
+    paths-ignore:
+      - "**/.gitignore"
+      - "**/LICENSE.txt"
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-checks:
+    name: Rust Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+          targets: thumbv7em-none-eabihf
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (default features)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Clippy (all features)
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+      - name: Test (default features)
+        run: cargo test --locked --workspace
+
+      - name: Test (all features)
+        run: cargo test --locked --workspace --all-features
+
+      - name: Docs
+        run: cargo doc --locked --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      - name: Build for no_std target
+        run: cargo build --locked --target thumbv7em-none-eabihf --all-features
+
+  msrv:
+    name: MSRV (1.85)
+    runs-on: ubuntu-latest
+    # rust-toolchain.toml pins `stable`, which would otherwise override the
+    # toolchain installed below; RUSTUP_TOOLCHAIN takes precedence over the file.
+    env:
+      RUSTUP_TOOLCHAIN: "1.85.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85.0"
+
+      # Keep `rust-version` honest. 1.85 comes from sensirion-core, whose async
+      # tests use `async` closures and `AsyncFnOnce`; those are gated before
+      # `#[cfg(test)]` is stripped, so a downstream on an older compiler would
+      # not build.
+      - name: Check at the declared MSRV
+        run: cargo check --locked --workspace --all-targets --all-features
+
+  semver:
+    name: SemVer
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # cargo-semver-checks diffs the working tree against the newest version
+      # on crates.io, so it has no baseline until the first release is up.
+      - name: Look for a published baseline
+        id: baseline
+        run: |
+          if curl -sfS -o /dev/null \
+               -H 'User-Agent: sensirion-sht3x-ci' \
+               "https://crates.io/api/v1/crates/sensirion-sht3x"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not published yet; nothing to diff against."
+          fi
+
+      - name: Check for unintended API breaks
+        if: steps.baseline.outputs.exists == 'true'
+        uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          feature-group: all-features

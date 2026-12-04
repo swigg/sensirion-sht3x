@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.2.0 - 2026-12-04
+
+First tagged release. The version starts at 0.2.0 rather than 0.1.0 to line
+up with sensirion-core, whose traits this driver implements; there is no
+0.1.x of this crate.
+
+- Blocking and `embedded-hal-async` drivers over the same command set, the
+  async half behind the `embedded-hal-async` feature.
+- `new` takes an `AddressPin`, `new_with_address` a raw 7-bit address.
+- Periodic acquisition is a typestate: `periodic_measurement_start` consumes
+  an `Sht3x<_, _, Idle>` and returns an `Sht3x<_, _, Periodic>`. Single-shot
+  measurement, the serial number, the alert limits and the resets stay
+  `Idle`-only, so the commands the datasheet forbids during periodic
+  acquisition are not callable then; the status register and the heater are
+  reachable in either mode. A failed transition hands the driver back
+  unmoved inside `ModeChangeError`.
+- Single-shot measurement at each repeatability, with or without clock
+  stretching; periodic acquisition at every supported rate, plus ART.
+- Status register read/clear, heater enable/disable, 32-bit serial number,
+  the four alert limits, soft reset and I2C general-call reset.
+- Measurements come back as `measurements` `Temperature`/`Humidity`, or as
+  `RawMeasurement` sensor words for callers that want to skip the float
+  conversion.
+- `AlertLimit` round-trips the datasheet's truncated 7+9-bit alert encoding
+  for every representable word.
+- No heap allocation, and `#![no_std]` outside of tests.
