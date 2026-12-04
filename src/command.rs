@@ -1,6 +1,7 @@
 use core::time::Duration;
 
 use crate::{AlertLimitKind, ClockStretching, Rate, Repeatability};
+use sensirion_core::SensirionCommand;
 
 /// Minimum wait time between two commands.
 const MIN_WAIT_BETWEEN_COMMANDS: Duration = Duration::from_millis(1);
@@ -54,9 +55,9 @@ pub(crate) enum Command {
     AlertLimitWrite(AlertLimitKind),
 }
 
-impl From<Command> for u16 {
-    fn from(value: Command) -> Self {
-        match value {
+impl SensirionCommand for Command {
+    fn code(&self) -> u16 {
+        match *self {
             Command::SingleShot(clock_stretching, repeatability) => match clock_stretching {
                 ClockStretching::Enabled => match repeatability {
                     Repeatability::Low => 0x2c06,
@@ -119,13 +120,11 @@ impl From<Command> for u16 {
             },
         }
     }
-}
 
-/// How long to wait after issuing a command before the sensor is ready
-/// for the next bus transaction (result read-out or the next command).
-impl From<Command> for Duration {
-    fn from(value: Command) -> Self {
-        match value {
+    /// How long to wait after issuing a command before the sensor is ready
+    /// for the next bus transaction (result read-out or the next command).
+    fn execution_time(&self) -> Duration {
+        match *self {
             Command::SingleShot(_, repeatability) => match repeatability {
                 Repeatability::Low => Duration::from_millis(4),
                 Repeatability::Medium => Duration::from_millis(6),

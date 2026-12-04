@@ -1,11 +1,11 @@
 use crate::{
     command::{Command, GENERAL_CALL_ADDRESS, GENERAL_CALL_RESET, RESET_TIME_US},
-    AlertLimit, AlertLimitKind, ClockStretching, Idle, Measurement, Mode, ModeChangeError,
-    Periodic, Rate, RawMeasurement, Repeatability, Status,
+    AddressPin, AlertLimit, AlertLimitKind, ClockStretching, Idle, Measurement, Mode,
+    ModeChangeError, Periodic, Rate, RawMeasurement, Repeatability, Status,
 };
 use core::marker::PhantomData;
 use embedded_hal::i2c::{Operation, SevenBitAddress};
-use sensirion_core::{blocking::SensirionI2c, Error};
+use sensirion_core::{blocking::SensirionI2c, Error, SensirionCommand};
 
 /// A blocking driver for the SHT3x.
 ///
@@ -34,7 +34,7 @@ where
         &mut self.i2c
     }
 
-    fn address(&mut self) -> SevenBitAddress {
+    fn address(&self) -> SevenBitAddress {
         self.address
     }
 
@@ -81,18 +81,58 @@ where
     }
 }
 
+/// Commands available in both [`Idle`] and [`Periodic`] mode.
+///
+/// In periodic mode the datasheet (section 4.8) recommends sending Break
+/// before any command other than Fetch Data. These are allowed anyway because
+/// they are commonly needed while measuring (reading which alert fired,
+/// clearing condensation with the heater); stop periodic acquisition first if
+/// you want to follow the datasheet strictly.
+impl<I2C, D, M> Sht3x<I2C, D, M>
+where
+    I2C: embedded_hal::i2c::I2c,
+    D: embedded_hal::delay::DelayNs,
+    M: Mode,
+{
+    /// Enable the onboard heater.
+    pub fn heater_enable(&mut self) -> Result<(), Error<I2C::Error>> {
+        self.write_command(Command::HeaterEnable)
+    }
+
+    /// Disable the onboard heater.
+    pub fn heater_disable(&mut self) -> Result<(), Error<I2C::Error>> {
+        self.write_command(Command::HeaterDisable)
+    }
+
+    /// Read the contents of the status register.
+    pub fn status_fetch(&mut self) -> Result<Status, Error<I2C::Error>> {
+        let mut buffer = [0u8; 3];
+        self.read_command(Command::StatusFetch, &mut buffer)?;
+        Ok(Status::from_words(&buffer))
+    }
+
+    /// Clear the status register.
+    pub fn status_clear(&mut self) -> Result<(), Error<I2C::Error>> {
+        self.write_command(Command::StatusClear)
+    }
+}
+
 impl<I2C, D> Sht3x<I2C, D, Idle>
 where
     I2C: embedded_hal::i2c::I2c,
     D: embedded_hal::delay::DelayNs,
 {
-    /// Instantiate a new blocking SHT3x device driver.
-    ///
-    /// `address` is an [`AddressPin`](crate::AddressPin) or a raw 7-bit address.
-    pub fn new(i2c: I2C, address: impl Into<SevenBitAddress>, delay: D) -> Self {
+    /// Instantiate a new blocking SHT3x device driver at the address selected
+    /// by the sensor's ADDR pin.
+    pub fn new(i2c: I2C, address: AddressPin, delay: D) -> Self {
+        Self::new_with_address(i2c, address.into(), delay)
+    }
+
+    /// Instantiate a new blocking SHT3x device driver at a raw 7-bit address.
+    pub fn new_with_address(i2c: I2C, address: SevenBitAddress, delay: D) -> Self {
         Self {
             i2c,
-            address: address.into(),
+            address,
             delay,
             mode: PhantomData,
         }
@@ -140,7 +180,7 @@ where
         repeatability: Repeatability,
     ) -> Result<RawMeasurement, Error<I2C::Error>> {
         let mut buffer = [0u8; 6];
-        let command = u16::from(Command::SingleShot(ClockStretching::Enabled, repeatability));
+        let command = Command::SingleShot(ClockStretching::Enabled, repeatability).code();
 
         self.i2c
             .transaction(
@@ -194,28 +234,6 @@ where
             .map_err(Error::I2c)?;
         self.delay.delay_us(RESET_TIME_US);
         Ok(())
-    }
-
-    /// Enable the onboard heater.
-    pub fn heater_enable(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.write_command(Command::HeaterEnable)
-    }
-
-    /// Disable the onboard heater.
-    pub fn heater_disable(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.write_command(Command::HeaterDisable)
-    }
-
-    /// Read the contents of the status register.
-    pub fn status_fetch(&mut self) -> Result<Status, Error<I2C::Error>> {
-        let mut buffer = [0u8; 3];
-        self.read_command(Command::StatusFetch, &mut buffer)?;
-        Ok(Status::from_words(&buffer))
-    }
-
-    /// Clear the status register.
-    pub fn status_clear(&mut self) -> Result<(), Error<I2C::Error>> {
-        self.write_command(Command::StatusClear)
     }
 
     /// Read the sensor's unique 32-bit serial number.
@@ -324,7 +342,7 @@ mod tests {
     }
 
     fn write(command: Command) -> Transaction {
-        Transaction::write(ADDRESS, u16::from(command).to_be_bytes().to_vec())
+        Transaction::write(ADDRESS, command.code().to_be_bytes().to_vec())
     }
 
     fn min_wait() -> DelayTransaction {
@@ -357,7 +375,7 @@ mod tests {
             AddressPin::High,
             &[Transaction::write(
                 0x45,
-                u16::from(command).to_be_bytes().to_vec(),
+                command.code().to_be_bytes().to_vec(),
             )],
             &[min_wait()],
             |mut device| device.heater_enable().unwrap(),
@@ -368,7 +386,7 @@ mod tests {
     fn test_new_accepts_raw_address() {
         let mut i2c = I2cMock::new(&[Transaction::write(0x45, vec![0x30, 0x6d])]);
         let mut delay = CheckedDelay::new(&[min_wait()]);
-        let mut device = Sht3x::new(&mut i2c, 0x45, &mut delay);
+        let mut device = Sht3x::new_with_address(&mut i2c, 0x45, &mut delay);
         device.heater_enable().unwrap();
         let (i2c, delay) = device.release();
         i2c.done();
@@ -425,10 +443,7 @@ mod tests {
     #[test]
     fn test_command_measure_singleshot_with_clock_stretching() {
         let measurement = sample_measurement();
-        let command = u16::from(Command::SingleShot(
-            ClockStretching::Enabled,
-            Repeatability::Medium,
-        ));
+        let command = Command::SingleShot(ClockStretching::Enabled, Repeatability::Medium).code();
         run(
             AddressPin::Low,
             &[
@@ -454,10 +469,7 @@ mod tests {
     fn test_command_measure_singleshot_with_clock_stretching_bad_crc() {
         let mut response: Vec<u8> = sample_measurement().into();
         response[2] ^= 0xff;
-        let command = u16::from(Command::SingleShot(
-            ClockStretching::Enabled,
-            Repeatability::High,
-        ));
+        let command = Command::SingleShot(ClockStretching::Enabled, Repeatability::High).code();
         run(
             AddressPin::Low,
             &[
@@ -573,6 +585,30 @@ mod tests {
                     periodic.periodic_measurement_fetch(),
                     Err(Error::Crc)
                 ));
+            },
+        );
+    }
+
+    #[test]
+    fn test_periodic_allows_status_and_heater() {
+        let status = Status::ALERT_PENDING | Status::T_TRACKING_ALERT;
+        run(
+            AddressPin::Low,
+            &[
+                write(Command::PeriodicWithART),
+                write(Command::StatusFetch),
+                Transaction::read(ADDRESS, status.into()),
+                write(Command::StatusClear),
+                write(Command::HeaterEnable),
+                write(Command::HeaterDisable),
+            ],
+            &[min_wait(), min_wait(), min_wait(), min_wait(), min_wait()],
+            |device| {
+                let mut periodic = device.periodic_measurement_start_with_art().unwrap();
+                assert_eq!(periodic.status_fetch().unwrap(), status);
+                periodic.status_clear().unwrap();
+                periodic.heater_enable().unwrap();
+                periodic.heater_disable().unwrap();
             },
         );
     }
