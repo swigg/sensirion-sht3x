@@ -23,7 +23,7 @@ measurements = "0.11.0"
 sensirion-core = { git = "https://github.com/swigg/sensirion-core", rev = "205471257845daa7377c16631fd0435cc5df772b" }
 
 [dev-dependencies]
-ctor = "0.4.0"
+ctor = "1.0.14"
 # Only the `eh1` mocks are used. The default set adds `eh0` (embedded-hal
 # 0.2) and `embedded-time`, which drag in void/nb 0.1 and the unmaintained
 # num 0.3 tree for nothing.
