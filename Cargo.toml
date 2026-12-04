@@ -16,11 +16,12 @@ readme = "README.md"
 bitflags = "2.9.0"
 embedded-hal = "1.0.0"
 embedded-hal-async = { version = "1.0.0", optional = true }
-log = { version = "0.4.26", optional = true }
 measurements = "0.11.0"
-# Tracks the unreleased v0.2.0 API. Becomes `sensirion-core = "0.2.0"` once
-# that version is tagged and published to crates.io.
-sensirion-core = { git = "https://github.com/swigg/sensirion-core", rev = "205471257845daa7377c16631fd0435cc5df772b" }
+# Built from git until sensirion-core 0.2.0 is on crates.io. The `version`
+# is what `cargo publish` emits, so the published crate depends on the
+# registry release rather than on a git revision -- which also means core has
+# to be published first. See RELEASING.md.
+sensirion-core = { version = "0.2.0", git = "https://github.com/swigg/sensirion-core", rev = "205471257845daa7377c16631fd0435cc5df772b" }
 
 [dev-dependencies]
 ctor = "0.4.0"
@@ -34,7 +35,9 @@ sensirion-i2c = "0.4.0"
 
 [features]
 default = []
-log = ["dep:log", "sensirion-core/log"]
+# Bus tracing from sensirion-core. This crate logs nothing of its own, so
+# the feature only forwards.
+log = ["sensirion-core/log"]
 embedded-hal-async = [
     "dep:embedded-hal-async",
     "embedded-hal-mock/embedded-hal-async",

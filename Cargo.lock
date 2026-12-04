@@ -419,7 +419,6 @@ dependencies = [
  "embedded-hal-mock",
  "env_logger",
  "futures",
- "log",
  "measurements",
  "sensirion-core",
  "sensirion-i2c",
