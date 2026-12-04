@@ -25,4 +25,10 @@ up with sensirion-core, whose traits this driver implements; there is no
   conversion.
 - `AlertLimit` round-trips the datasheet's truncated 7+9-bit alert encoding
   for every representable word.
+- The drivers implement `Debug` without requiring it of the bus or the delay
+  provider; the output names the mode the driver is in.
 - No heap allocation, and `#![no_std]` outside of tests.
+- No direct `log` dependency. Nothing here logs, so the `log` feature only
+  forwards to sensirion-core's bus tracing, which is all it ever did.
+- Release tooling: a `cargo-deny` policy in `deny.toml` checked by CI, and a
+  release checklist in `RELEASING.md`.

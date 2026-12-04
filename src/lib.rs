@@ -54,7 +54,10 @@ mod sealed {
 /// Operating mode of the driver, tracked in the type system.
 ///
 /// Implemented only by [`Idle`] and [`Periodic`].
-pub trait Mode: sealed::Sealed {}
+pub trait Mode: sealed::Sealed {
+    /// The mode's name, for the driver's [`Debug`](core::fmt::Debug) output.
+    const NAME: &'static str;
+}
 
 /// Single-shot mode: the sensor is idle between commands. Every command is
 /// available: single-shot measurements, heater, status, serial number, alert
@@ -84,8 +87,13 @@ pub struct Idle;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Periodic;
 
-impl Mode for Idle {}
-impl Mode for Periodic {}
+impl Mode for Idle {
+    const NAME: &'static str = "Idle";
+}
+
+impl Mode for Periodic {
+    const NAME: &'static str = "Periodic";
+}
 
 /// A failed mode transition. The driver is handed back, still in its
 /// original mode, so the caller can retry, reset or release the bus.

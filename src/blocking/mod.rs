@@ -3,7 +3,7 @@ use crate::{
     AddressPin, AlertLimit, AlertLimitKind, ClockStretching, Idle, Measurement, Mode,
     ModeChangeError, Periodic, Rate, RawMeasurement, Repeatability, Status,
 };
-use core::marker::PhantomData;
+use core::{fmt, marker::PhantomData};
 use embedded_hal::i2c::SevenBitAddress;
 use sensirion_core::{blocking::SensirionI2c, Error};
 
@@ -40,6 +40,18 @@ where
 
     fn delay(&mut self) -> &mut D {
         &mut self.delay
+    }
+}
+
+impl<I2C, D, M: Mode> fmt::Debug for Sht3x<I2C, D, M> {
+    /// Reports the address and the mode. The bus and delay providers are left
+    /// out deliberately, so that printing a driver does not require
+    /// `I2C: Debug`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sht3x")
+            .field("address", &self.address)
+            .field("mode", &M::NAME)
+            .finish_non_exhaustive()
     }
 }
 

@@ -33,6 +33,10 @@
             # a Docker daemon, so it only works where one is reachable;
             # otherwise it is an unused binary on PATH.
             act
+
+            # The supply-chain check CI runs; see deny.toml. Keeping it here
+            # means `cargo deny check` is reproducible outside CI too.
+            cargo-deny
           ];
         };
       });

@@ -76,6 +76,28 @@ jobs:
       - name: Check at the declared MSRV
         run: cargo check --locked --workspace --all-targets --all-features
 
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      # All features, so the async dependencies are in the graph too. Policy
+      # lives in deny.toml.
+      - name: Check advisories, licenses, bans and sources
+        run: cargo deny --all-features check
+
   semver:
     name: SemVer
     runs-on: ubuntu-latest
