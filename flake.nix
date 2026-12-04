@@ -1,0 +1,40 @@
+{
+  description = "sensirion-sht3x dev shell (no_std SHT3x temperature/humidity driver)";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      forEachSystem = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+    in
+    {
+      devShells = forEachSystem (pkgs: {
+        default = pkgs.mkShell {
+          # The Rust toolchain itself comes from rustup, not nixpkgs, so the
+          # stable pin in rust-toolchain.toml is what selects the compiler and
+          # pulls in the clippy/rustfmt components and the
+          # thumbv7em-none-eabihf target that CI's no_std build needs.
+          #
+          # There is nothing native to set up: the crate has no build scripts
+          # and no `-sys` dependencies, so the plain stdenv suffices and no
+          # CC/linker overrides are required. The bare-metal target only ever
+          # gets `cargo build` on a lib crate, which never reaches the link
+          # step, so no cross C toolchain is needed either.
+          packages = with pkgs; [
+            rustup
+
+            # Runs .github/workflows/rust_ci.yaml locally, which is what the
+            # devcontainer this shell replaces kept `act` around for. It drives
+            # a Docker daemon, so it only works where one is reachable;
+            # otherwise it is an unused binary on PATH.
+            act
+          ];
+        };
+      });
+    };
+}

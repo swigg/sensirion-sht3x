@@ -1,3 +1,7 @@
+// Enabled only on docs.rs (see `[package.metadata.docs.rs]`), where rustdoc
+// runs on nightly; `doc_cfg` is what renders the "Available on crate feature"
+// badges on feature-gated items.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![doc = include_str!("../README.md")]
 #![deny(unsafe_code, missing_docs)]
 #![cfg_attr(not(test), no_std)]
@@ -10,6 +14,7 @@ pub mod blocking;
 
 /// Provides asynchronous implementation with feature `embedded-hal-async`
 #[cfg(feature = "embedded-hal-async")]
+#[cfg_attr(docsrs, doc(cfg(feature = "embedded-hal-async")))]
 pub mod asynchronous;
 
 mod command;

@@ -1,17 +1,16 @@
 [package]
 name = "sensirion-sht3x"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Dustin Sweigart <dustin@swigg.net>"]
+description = "Platform-agnostic no_std driver for the Sensirion SHT3x temperature and humidity sensors"
 license = "MIT"
 keywords = ["sensirion", "sensor", "temperature", "humidity", "sht3x"]
 categories = ["embedded", "hardware-support", "no-std"]
-homepage = "https://github.com/swigg/sensirion-sht3x"
 repository = "https://github.com/swigg/sensirion-sht3x"
-include = ["/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE.txt"]
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/CHANGELOG.md", "/LICENSE.txt"]
 readme = "README.md"
-publish = false
 
 [dependencies]
 bitflags = "2.9.0"
@@ -41,3 +40,10 @@ embedded-hal-async = [
     "embedded-hal-mock/embedded-hal-async",
     "sensirion-core/embedded-hal-async"
 ]
+
+# Without this docs.rs builds `default = []` and the `asynchronous` module
+# never appears. `--cfg docsrs` turns on the `doc_cfg` gate in lib.rs so
+# feature-gated items carry an "Available on crate feature ..." badge.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
