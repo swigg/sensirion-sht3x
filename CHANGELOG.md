@@ -13,6 +13,17 @@
   running a 15 ms one, so on real hardware the read was NACKed.
 - The command table is now tested against literal datasheet values rather
   than against itself, which is how the swap went unnoticed.
+- Single-shot measurements without clock stretching now wait the datasheet's
+  maximum durations for a 2.15 V to 2.4 V supply (4.5 / 6.5 / 15.5 ms)
+  rather than those for 2.4 V and above (4 / 6 / 15 ms). Below 2.4 V the
+  shorter waits could have the read NACKed. The ≥2.4 V supply assumption is
+  gone from the README.
+
+### Documentation
+
+- `new` notes the sensor's power-up time.
+- `AlertLimitKind` explains how to disable alerting for one quantity.
+- `Rate::R10` carries the datasheet's self-heating warning.
 
 ## 0.2.0 - 2026-12-04
 

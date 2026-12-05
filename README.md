@@ -13,8 +13,8 @@ The digital SHT3x humidity sensor series takes sensor technology to a new level.
 | SHT31  | ±2% RH          | ±0.3°C              | Home automation, HVAC |
 | SHT35  | ±1.5% RH        | ±0.2°C              | Industrial, medical |
 
-> [!IMPORTANT]  
-> This library operates under the assumption that the sensor is supplied with a voltage of ≥2.4 V for accurate measurement timing.
+> [!NOTE]  
+> Measurement waits use the datasheet's maximum durations for the whole 2.15–5.5 V supply range, so no supply voltage needs to be configured.
 
 > [!NOTE]  
 > As this library uses hal implementations of generic traits to interface with hardware some functionality could differ from platform to platform. Specifically
