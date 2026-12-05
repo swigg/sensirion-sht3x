@@ -39,6 +39,32 @@ The digital SHT3x humidity sensor series takes sensor technology to a new level.
 | Read/write alert limits                   | ✅        | ✅    |
 | Soft reset / general call reset           | ✅        | ✅    |
 
+## Comparison with other SHT3x crates
+
+There are several SHT3x drivers on crates.io. This is how they differed as of
+December 2026; check each crate for its current state.
+
+|                                       | `sensirion-sht3x` (this crate) | [`embedded-sht3x`] | [`sht31`] | [`sht3x`] |
+| ------------------------------------- | ------------------------------ | ------------------ | --------- | --------- |
+| `embedded-hal`                        | 1.0                            | 1.0                | 1.0       | 0.2       |
+| Blocking / async                      | Both, async behind a feature   | Either, chosen by a feature | Blocking | Blocking |
+| Single shot without clock stretching  | ✅                             | ❌                 | ✅ (caller times the read) | ✅ |
+| Single shot with clock stretching     | ✅                             | ✅ (only option)   | ✅        | ✅        |
+| Periodic and ART                      | ✅                             | ❌                 | ✅        | ❌        |
+| Heater                                | ✅                             | ✅                 | ✅        | ❌        |
+| Status register                       | ✅                             | ✅                 | ✅        | ✅        |
+| Serial number                         | ✅                             | ❌                 | ❌        | ❌        |
+| Alert limits                          | ✅                             | ❌                 | ❌        | ❌        |
+| Result type                           | [`measurements`] (f64), plus an integer path | [`weather-utils`] (f32 °C) | f32, °F by default | Integer hundredths |
+| Mode misuse rejected at compile time  | ✅ (typestate)                 | n/a (no periodic)  | ❌        | n/a (no periodic) |
+| Underlying I²C error preserved        | ✅                             | ✅                 | ❌        | ✅        |
+
+[`embedded-sht3x`]: https://crates.io/crates/embedded-sht3x
+[`sht31`]: https://crates.io/crates/sht31
+[`sht3x`]: https://crates.io/crates/sht3x
+[`measurements`]: https://crates.io/crates/measurements
+[`weather-utils`]: https://crates.io/crates/weather-utils
+
 ## Modes
 
 The driver tracks the sensor's mode in its type: `Sht3x<I2C, D, Idle>` (the default) or
