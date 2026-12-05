@@ -60,41 +60,41 @@ impl SensirionCommand for Command {
         match *self {
             Command::SingleShot(clock_stretching, repeatability) => match clock_stretching {
                 ClockStretching::Enabled => match repeatability {
-                    Repeatability::Low => 0x2c06,
+                    Repeatability::High => 0x2c06,
                     Repeatability::Medium => 0x2c0d,
-                    Repeatability::High => 0x2c10,
+                    Repeatability::Low => 0x2c10,
                 },
                 ClockStretching::Disabled => match repeatability {
-                    Repeatability::Low => 0x2400,
+                    Repeatability::High => 0x2400,
                     Repeatability::Medium => 0x240b,
-                    Repeatability::High => 0x2416,
+                    Repeatability::Low => 0x2416,
                 },
             },
             Command::Periodic(rate, repeatability) => match rate {
                 Rate::R0_5 => match repeatability {
-                    Repeatability::Low => 0x2032,
+                    Repeatability::High => 0x2032,
                     Repeatability::Medium => 0x2024,
-                    Repeatability::High => 0x202f,
+                    Repeatability::Low => 0x202f,
                 },
                 Rate::R1 => match repeatability {
-                    Repeatability::Low => 0x2130,
+                    Repeatability::High => 0x2130,
                     Repeatability::Medium => 0x2126,
-                    Repeatability::High => 0x212d,
+                    Repeatability::Low => 0x212d,
                 },
                 Rate::R2 => match repeatability {
-                    Repeatability::Low => 0x2236,
+                    Repeatability::High => 0x2236,
                     Repeatability::Medium => 0x2220,
-                    Repeatability::High => 0x222b,
+                    Repeatability::Low => 0x222b,
                 },
                 Rate::R4 => match repeatability {
-                    Repeatability::Low => 0x2334,
+                    Repeatability::High => 0x2334,
                     Repeatability::Medium => 0x2322,
-                    Repeatability::High => 0x2329,
+                    Repeatability::Low => 0x2329,
                 },
                 Rate::R10 => match repeatability {
-                    Repeatability::Low => 0x2737,
+                    Repeatability::High => 0x2737,
                     Repeatability::Medium => 0x2721,
-                    Repeatability::High => 0x272a,
+                    Repeatability::Low => 0x272a,
                 },
             },
             Command::FetchData => 0xe000,
@@ -145,3 +145,79 @@ pub(crate) const GENERAL_CALL_RESET: u8 = 0x06;
 
 /// Maximum time from a reset until the sensor is idle (t_SR), in µs.
 pub(crate) const RESET_TIME_US: u32 = 1500;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Expected values are copied from the datasheet (sections 4.3 and 4.5), not
+    // derived from `Command::code`, so a mistake in the table cannot agree
+    // with itself.
+
+    #[test]
+    fn single_shot_codes_match_datasheet() {
+        use ClockStretching::{Disabled, Enabled};
+        use Repeatability::{High, Low, Medium};
+        for (stretching, repeatability, code) in [
+            (Enabled, High, 0x2c06),
+            (Enabled, Medium, 0x2c0d),
+            (Enabled, Low, 0x2c10),
+            (Disabled, High, 0x2400),
+            (Disabled, Medium, 0x240b),
+            (Disabled, Low, 0x2416),
+        ] {
+            assert_eq!(
+                Command::SingleShot(stretching, repeatability).code(),
+                code,
+                "{stretching:?} {repeatability:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn periodic_codes_match_datasheet() {
+        use Rate::*;
+        use Repeatability::{High, Low, Medium};
+        for (rate, repeatability, code) in [
+            (R0_5, High, 0x2032),
+            (R0_5, Medium, 0x2024),
+            (R0_5, Low, 0x202f),
+            (R1, High, 0x2130),
+            (R1, Medium, 0x2126),
+            (R1, Low, 0x212d),
+            (R2, High, 0x2236),
+            (R2, Medium, 0x2220),
+            (R2, Low, 0x222b),
+            (R4, High, 0x2334),
+            (R4, Medium, 0x2322),
+            (R4, Low, 0x2329),
+            (R10, High, 0x2737),
+            (R10, Medium, 0x2721),
+            (R10, Low, 0x272a),
+        ] {
+            assert_eq!(
+                Command::Periodic(rate, repeatability).code(),
+                code,
+                "{rate:?} {repeatability:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn single_shot_waits_match_datasheet() {
+        // Maximum measurement duration at >= 2.4 V (datasheet section 2.2). High
+        // repeatability is the slowest; waiting less than this makes the
+        // sensor NACK the read.
+        for (repeatability, ms) in [
+            (Repeatability::High, 15),
+            (Repeatability::Medium, 6),
+            (Repeatability::Low, 4),
+        ] {
+            assert_eq!(
+                Command::SingleShot(ClockStretching::Disabled, repeatability).execution_time(),
+                Duration::from_millis(ms),
+                "{repeatability:?}"
+            );
+        }
+    }
+}
