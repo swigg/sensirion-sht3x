@@ -168,6 +168,8 @@ pub enum Rate {
     /// Rate: 4 measurements per second.
     R4,
     /// Rate: 10 measurements per second.
+    ///
+    /// The datasheet warns that the sensor may self-heat at this rate.
     R10,
 }
 
@@ -345,6 +347,12 @@ impl From<Measurement> for Vec<u8> {
 /// The ALERT pin rises when a reading passes a *set* limit and falls again
 /// when it passes back over the matching *clear* limit, which gives
 /// hysteresis. Alerts are only evaluated in periodic mode.
+///
+/// To disable alerting for temperature or humidity, set its [`LowSet`]
+/// limit above its [`HighSet`] limit.
+///
+/// [`LowSet`]: AlertLimitKind::LowSet
+/// [`HighSet`]: AlertLimitKind::HighSet
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertLimitKind {
     /// Alert turns on above this limit (default 80 %RH / 60 °C).

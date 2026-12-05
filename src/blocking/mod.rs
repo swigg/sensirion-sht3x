@@ -136,6 +136,11 @@ where
 {
     /// Instantiate a new blocking SHT3x device driver at the address selected
     /// by the sensor's ADDR pin.
+    ///
+    /// This sends nothing to the sensor. After power is applied the sensor
+    /// needs up to 1.5 ms (t_PU, datasheet tables 4 and 5) before it accepts
+    /// commands, so allow for that if the first command follows power-up
+    /// immediately.
     pub fn new(i2c: I2C, address: AddressPin, delay: D) -> Self {
         Self::new_with_address(i2c, address.into(), delay)
     }
@@ -407,7 +412,7 @@ mod tests {
                 Transaction::write(ADDRESS, vec![0x24, 0x00]),
                 Transaction::read(ADDRESS, measurement.into()),
             ],
-            &[DelayTransaction::delay_ns(15_000_000)],
+            &[DelayTransaction::delay_ns(15_500_000)],
             |mut device| {
                 assert_close(
                     device.measure_singleshot(Repeatability::High).unwrap(),
@@ -430,7 +435,7 @@ mod tests {
                 Transaction::write(ADDRESS, vec![0x24, 0x16]),
                 Transaction::read(ADDRESS, raw.into()),
             ],
-            &[DelayTransaction::delay_ns(4_000_000)],
+            &[DelayTransaction::delay_ns(4_500_000)],
             |mut device| {
                 let got = device.measure_singleshot_raw(Repeatability::Low).unwrap();
                 assert_eq!(got, raw);

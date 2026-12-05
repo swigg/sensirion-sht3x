@@ -125,10 +125,13 @@ impl SensirionCommand for Command {
     /// for the next bus transaction (result read-out or the next command).
     fn execution_time(&self) -> Duration {
         match *self {
+            // Maximum measurement duration across the whole supply range:
+            // below 2.4 V (datasheet table 5) each is 0.5 ms longer than at
+            // 2.4 V and above (table 4), so these cover both.
             Command::SingleShot(_, repeatability) => match repeatability {
-                Repeatability::Low => Duration::from_millis(4),
-                Repeatability::Medium => Duration::from_millis(6),
-                Repeatability::High => Duration::from_millis(15),
+                Repeatability::Low => Duration::from_micros(4500),
+                Repeatability::Medium => Duration::from_micros(6500),
+                Repeatability::High => Duration::from_micros(15500),
             },
             Command::SoftReset => Duration::from_micros(1500),
             _ => MIN_WAIT_BETWEEN_COMMANDS,
@@ -205,17 +208,17 @@ mod tests {
 
     #[test]
     fn single_shot_waits_match_datasheet() {
-        // Maximum measurement duration at >= 2.4 V (datasheet section 2.2). High
-        // repeatability is the slowest; waiting less than this makes the
-        // sensor NACK the read.
-        for (repeatability, ms) in [
-            (Repeatability::High, 15),
-            (Repeatability::Medium, 6),
-            (Repeatability::Low, 4),
+        // Maximum measurement duration for a 2.15 V to 2.4 V supply
+        // (datasheet table 5), the longest across the supply range. Waiting
+        // less than this makes the sensor NACK the read.
+        for (repeatability, us) in [
+            (Repeatability::High, 15_500),
+            (Repeatability::Medium, 6_500),
+            (Repeatability::Low, 4_500),
         ] {
             assert_eq!(
                 Command::SingleShot(ClockStretching::Disabled, repeatability).execution_time(),
-                Duration::from_millis(ms),
+                Duration::from_micros(us),
                 "{repeatability:?}"
             );
         }
