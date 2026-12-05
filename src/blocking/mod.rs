@@ -403,10 +403,8 @@ mod tests {
         run(
             AddressPin::Low,
             &[
-                write(Command::SingleShot(
-                    ClockStretching::Disabled,
-                    Repeatability::High,
-                )),
+                // Datasheet section 4.3: high repeatability, no clock stretching.
+                Transaction::write(ADDRESS, vec![0x24, 0x00]),
                 Transaction::read(ADDRESS, measurement.into()),
             ],
             &[DelayTransaction::delay_ns(15_000_000)],
@@ -428,10 +426,8 @@ mod tests {
         run(
             AddressPin::Low,
             &[
-                write(Command::SingleShot(
-                    ClockStretching::Disabled,
-                    Repeatability::Low,
-                )),
+                // Datasheet section 4.3: low repeatability, no clock stretching.
+                Transaction::write(ADDRESS, vec![0x24, 0x16]),
                 Transaction::read(ADDRESS, raw.into()),
             ],
             &[DelayTransaction::delay_ns(4_000_000)],

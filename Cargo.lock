@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "sensirion-sht3x"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bitflags",
  "ctor",

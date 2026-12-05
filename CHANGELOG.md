@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1 - 2026-12-05
+
+### Fixed
+
+- Every measurement command sent the opposite repeatability to the one asked
+  for: `High` sent the datasheet's low-repeatability code and `Low` the
+  high one, for single-shot (with and without clock stretching) and periodic
+  acquisition alike. `Medium` was unaffected. Besides giving roughly four
+  times the noise when `High` was requested, `measure_singleshot(Low)` waited
+  only the 4 ms a low-repeatability measurement needs while the sensor was
+  running a 15 ms one, so on real hardware the read was NACKed.
+- The command table is now tested against literal datasheet values rather
+  than against itself, which is how the swap went unnoticed.
+
 ## 0.2.0 - 2026-12-04
 
 First tagged release. The version starts at 0.2.0 rather than 0.1.0 to line
