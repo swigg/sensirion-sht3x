@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 - 2026-12-07
 
 - The `blocking` and `asynchronous` modules each carry a worked example in
   their documentation, so both halves of the driver are shown rather than
