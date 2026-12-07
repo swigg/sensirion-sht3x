@@ -1,3 +1,49 @@
+//! Asynchronous driver, available with the `embedded-hal-async` feature.
+//!
+//! The mirror of [`crate::blocking`]: the same methods, awaited, and the same
+//! [`Idle`]/[`Periodic`] typestate. This example drives it with `futures`'
+//! executor so it runs on a host; on a target it would be an embassy task or
+//! whatever your runtime provides.
+//!
+//! ```rust,no_run
+//! use embedded_hal_mock::eh1::{delay::NoopDelay, i2c};
+//! use sensirion_sht3x::{asynchronous::Sht3x, AddressPin, Rate, Repeatability};
+//!
+//! futures::executor::block_on(async {
+//!     // Replace these two with your platform's async I2C bus and delay
+//!     // provider; nothing below changes.
+//!     let mut sensor = Sht3x::new(i2c::Mock::new(&[]), AddressPin::Low, NoopDelay::new());
+//!
+//!     let measurement = sensor.measure_singleshot(Repeatability::High).await.unwrap();
+//!     println!(
+//!         "{:.2} °C, {:.2} %RH",
+//!         measurement.temperature.as_celsius(),
+//!         measurement.relative_humidity.as_percent(),
+//!     );
+//!
+//!     // Periodic mode is a typestate here too: the idle driver is consumed
+//!     // and a periodic one returned, so the commands the datasheet forbids
+//!     // while measuring do not exist on it.
+//!     let mut periodic = sensor
+//!         .periodic_measurement_start(Repeatability::High, Rate::R1)
+//!         .await
+//!         .map_err(|e| e.error)
+//!         .unwrap();
+//!
+//!     let measurement = periodic.periodic_measurement_fetch().await.unwrap();
+//!     println!("{:.2} °C", measurement.temperature.as_celsius());
+//!
+//!     let sensor = periodic
+//!         .periodic_measurement_stop()
+//!         .await
+//!         .map_err(|e| e.error)
+//!         .unwrap();
+//!     let (_i2c, _delay) = sensor.release();
+//! });
+//! ```
+//!
+//! See `examples/asynchronous.rs` for the same sequence as a program that runs.
+
 use crate::{
     command::{Command, GENERAL_CALL_ADDRESS, GENERAL_CALL_RESET, RESET_TIME_US},
     AddressPin, AlertLimit, AlertLimitKind, ClockStretching, Idle, Measurement, Mode,

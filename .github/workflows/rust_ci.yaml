@@ -45,6 +45,13 @@ jobs:
       - name: Test (all features)
         run: cargo test --locked --workspace --all-features
 
+      # The examples assert the exact bus traffic they expect, so running
+      # them catches a command code or argument order drifting.
+      - name: Run the examples
+        run: |
+          cargo run --locked --example blocking
+          cargo run --locked --example asynchronous --features embedded-hal-async
+
       - name: Docs
         run: cargo doc --locked --no-deps --all-features
         env:

@@ -7,15 +7,16 @@ The three crates are one family and must go out in dependency order:
 1. `sensirion-core`
 2. `sensirion-sht3x` and `sensirion-sgp4x` (independent of each other)
 
-`Cargo.toml` here depends on core as `{ version = "0.2.0", git = ... }`. Local
-builds and CI use the git revision, but `cargo publish` rewrites the
-dependency to the plain registry requirement `sensirion-core = "0.2.0"` — so
-publishing this crate fails until core's matching version is on crates.io.
-That is the whole reason for the ordering, and it is enforced by cargo rather
-than by anyone remembering it.
+`Cargo.toml` here depends on the published `sensirion-core`, so this repo
+builds against exactly what a downstream gets. A core release therefore has
+to reach crates.io before the driver release that needs it: bump the
+requirement here, confirm the drivers still build, then tag.
 
-Once core is published, drop the `git` and `rev` keys here and keep only
-`version`, so the repo builds against the registry like any downstream would.
+While a core version is unreleased, depend on it as
+`{ version = "0.3.0", git = "...", rev = "..." }`. Local builds use the git
+revision, but `cargo publish` emits only the `version`, so cargo refuses the
+driver release until core's matching version is published — the ordering is
+enforced rather than remembered. Drop the `git` and `rev` keys once it is.
 
 ## Steps
 

@@ -390,7 +390,8 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "sensirion-core"
 version = "0.2.0"
-source = "git+https://github.com/swigg/sensirion-core?rev=205471257845daa7377c16631fd0435cc5df772b#205471257845daa7377c16631fd0435cc5df772b"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "652cda303dfdfec7afd4e8d3ddb3515f296fd5d3982ff0e39f9cef648bbf8fdd"
 dependencies = [
  "embedded-hal",
  "embedded-hal-async",

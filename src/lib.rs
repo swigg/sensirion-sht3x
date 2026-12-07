@@ -9,10 +9,8 @@
 use bitflags::bitflags;
 use core::fmt;
 
-/// Provides blocking implementation
 pub mod blocking;
 
-/// Provides asynchronous implementation with feature `embedded-hal-async`
 #[cfg(feature = "embedded-hal-async")]
 #[cfg_attr(docsrs, doc(cfg(feature = "embedded-hal-async")))]
 pub mod asynchronous;

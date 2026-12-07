@@ -23,9 +23,9 @@ The digital SHT3x humidity sensor series takes sensor technology to a new level.
 
 - [Datasheet](https://sensirion.com/media/documents/213E6A3B/63A5A569/Datasheet_SHT3x_DIS.pdf)
 
-## Features
+## Capabilities
 
-| Feature                                   | Blocking  | Async |
+| Command                                   | Blocking  | Async |
 | ----------------------------------------- | --------- | ----- |
 | Fetch status                              | ✅        | ✅    |
 | Clear status                              | ✅        | ✅    |
@@ -38,6 +38,13 @@ The digital SHT3x humidity sensor series takes sensor technology to a new level.
 | Serial number                             | ✅        | ✅    |
 | Read/write alert limits                   | ✅        | ✅    |
 | Soft reset / general call reset           | ✅        | ✅    |
+
+## Feature flags
+
+| Feature              | Default | Effect |
+| -------------------- | ------- | ------ |
+| `embedded-hal-async` | no      | The `asynchronous` module, mirroring `blocking` over `embedded-hal-async`. |
+| `log`                | no      | Bus tracing from `sensirion-core`. This crate logs nothing of its own. |
 
 ## Comparison with other SHT3x crates
 
@@ -76,6 +83,18 @@ fails, the original driver is returned inside the error.
 
 ## Usage
 
+Both halves of the driver are documented and runnable: the `blocking` and
+`asynchronous` module docs each carry a worked example, and the `examples/`
+directory has the same sequence as two programs you can run against a mocked
+bus —
+
+```text
+cargo run --example blocking
+cargo run --example asynchronous --features embedded-hal-async
+```
+
+### Blocking
+
 ```rust,no_run
 use sensirion_sht3x::{AddressPin, Rate, Repeatability, blocking::Sht3x};
 use embedded_hal_mock::eh1::{delay::NoopDelay, i2c};
@@ -113,3 +132,12 @@ fn main() {
     let (_i2c, _delay) = sensor.release();
 }
 ```
+
+### Async
+
+Enable the `embedded-hal-async` feature and the API is the same, awaited:
+`sensirion_sht3x::asynchronous::Sht3x` in place of the blocking one, with the
+same `Idle`/`Periodic` typestate. The
+[module's documentation](https://docs.rs/sensirion-sht3x/latest/sensirion_sht3x/asynchronous/)
+carries a full worked example, and `examples/asynchronous.rs` is the blocking
+example with `.await` added — diffing the two shows the entire difference.

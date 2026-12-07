@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- The `blocking` and `asynchronous` modules each carry a worked example in
+  their documentation, so both halves of the driver are shown rather than
+  only the blocking one in the README. Both are doctested.
+- Added `examples/blocking.rs` and `examples/asynchronous.rs`: the same
+  sequence as runnable programs against a mocked bus, differing only by
+  `.await`. They assert the exact bus traffic they expect and CI runs them,
+  so a command code drifting breaks the build.
+- Depends on the published `sensirion-core` 0.2.0 from crates.io rather than
+  a git revision of it, so the repo builds what a downstream gets. This is
+  what `cargo publish` was already emitting, so the dependency is unchanged
+  for anyone using 0.2.x of this crate.
+- The README documents the cargo features, and its capability matrix is no
+  longer also called "Features".
+
 ## 0.2.1 - 2026-12-05
 
 ### Fixed

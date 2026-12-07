@@ -1,3 +1,56 @@
+//! Blocking driver, over any `embedded-hal` I2C bus and delay provider.
+//!
+//! [`crate::asynchronous`] is the same API with `.await`; the two are kept
+//! deliberately identical so a project can switch without relearning it.
+//!
+//! ```rust,no_run
+//! use embedded_hal_mock::eh1::{delay::NoopDelay, i2c};
+//! use sensirion_sht3x::{blocking::Sht3x, AddressPin, Rate, Repeatability};
+//!
+//! // Replace these two with your platform's I2C bus and delay provider;
+//! // nothing below changes.
+//! let mut sensor = Sht3x::new(i2c::Mock::new(&[]), AddressPin::Low, NoopDelay::new());
+//!
+//! // One reading on demand.
+//! let measurement = sensor.measure_singleshot(Repeatability::High).unwrap();
+//! println!(
+//!     "{:.2} °C, {:.2} %RH",
+//!     measurement.temperature.as_celsius(),
+//!     measurement.relative_humidity.as_percent(),
+//! );
+//!
+//! // Or without floating point, in thousandths of a degree and percent.
+//! let raw = sensor.measure_singleshot_raw(Repeatability::Low).unwrap();
+//! println!(
+//!     "{} m°C, {} m%RH",
+//!     raw.temperature_milli_celsius(),
+//!     raw.humidity_milli_percent(),
+//! );
+//!
+//! // Periodic mode is a typestate: starting it consumes the idle driver and
+//! // hands back a `Sht3x<_, _, Periodic>`, on which the commands the
+//! // datasheet forbids while measuring do not exist. A failed transition
+//! // returns the driver unmoved inside the error.
+//! let mut periodic = sensor
+//!     .periodic_measurement_start(Repeatability::High, Rate::R1)
+//!     .map_err(|e| e.error)
+//!     .unwrap();
+//!
+//! // Each measurement can be fetched once; polling faster than the rate
+//! // gets a NACK rather than a stale reading.
+//! let measurement = periodic.periodic_measurement_fetch().unwrap();
+//! println!("{:.2} °C", measurement.temperature.as_celsius());
+//!
+//! // Stopping returns the idle driver, which can then release the bus.
+//! let sensor = periodic
+//!     .periodic_measurement_stop()
+//!     .map_err(|e| e.error)
+//!     .unwrap();
+//! let (_i2c, _delay) = sensor.release();
+//! ```
+//!
+//! See `examples/blocking.rs` for the same sequence as a program that runs.
+
 use crate::{
     command::{Command, GENERAL_CALL_ADDRESS, GENERAL_CALL_RESET, RESET_TIME_US},
     AddressPin, AlertLimit, AlertLimitKind, ClockStretching, Idle, Measurement, Mode,
