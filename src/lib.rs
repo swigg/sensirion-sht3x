@@ -479,7 +479,7 @@ mod tests {
         RawMeasurement, Status,
     };
 
-    #[ctor]
+    #[ctor(unsafe)]
     fn init_logger() {
         let _ = Builder::from_env(Env::default()).try_init();
     }
